@@ -1,0 +1,17 @@
+{
+    "name": "com.backtobits.tuning",
+    "version": "0.1.0",
+    "displayName": "BackToBits Tuning",
+    "description": "Designer-facing tuning window. Mark serialized fields with [Tunable(\"Category\")] and edit them per prefab in one clean, searchable list, grouped by category instead of by component.",
+    "unity": "6000.7",
+    "author": {
+        "name": "BackToBits Studio"
+    },
+    "keywords": [
+        "tuning",
+        "inspector",
+        "designer",
+        "editor",
+        "tools"
+    ]
+}
