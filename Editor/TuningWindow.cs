@@ -26,7 +26,9 @@ namespace BackToBits.Tuning.Editor
 		private readonly Dictionary<Foldout, List<TunableFieldRow>> _rowsByCategory = new Dictionary<Foldout, List<TunableFieldRow>>();
 		private List<Object> _tunableOwners = new List<Object>();
 		private string _lowerCaseSearch = string.Empty;
+		private GameObject _sourcePrefab;
 		private Label _targetLabel;
+		private PlayModeChangesView _playModeChangesView;
 		private VisualElement _noticeContainer;
 		private ScrollView _content;
 		private IVisualElementScheduledItem _pendingSave;
@@ -38,6 +40,10 @@ namespace BackToBits.Tuning.Editor
 			if (styleSheet != null) rootVisualElement.styleSheets.Add(styleSheet);
 
 			rootVisualElement.Add(CreateToolbar());
+
+			_playModeChangesView = new PlayModeChangesView();
+			rootVisualElement.Add(_playModeChangesView);
+			_playModeChangesView.Refresh();
 
 			_noticeContainer = new VisualElement();
 			rootVisualElement.Add(_noticeContainer);
@@ -52,12 +58,14 @@ namespace BackToBits.Tuning.Editor
 		private void OnEnable()
 		{
 			EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+			PlayModeChangeRecorder.PendingChangesCaptured += OnPendingChangesCaptured;
 			Undo.undoRedoPerformed += ScheduleSave;
 		}
 
 		private void OnDisable()
 		{
 			EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+			PlayModeChangeRecorder.PendingChangesCaptured -= OnPendingChangesCaptured;
 			Undo.undoRedoPerformed -= ScheduleSave;
 			SaveTargetIfDirty();
 			ClearContent();
@@ -91,9 +99,35 @@ namespace BackToBits.Tuning.Editor
 			window.titleContent = new GUIContent("Tuning");
 		}
 
+		/// <summary>
+		/// Opens the window when a Play Mode session ends with tuned values, so they are never lost silently.
+		/// </summary>
+		[InitializeOnLoadMethod]
+		private static void OpenWhenChangesArePending()
+		{
+			PlayModeChangeRecorder.PendingChangesCaptured += () =>
+			{
+				if (!HasOpenInstances<TuningWindow>()) Open();
+			};
+		}
+
+		/// <summary>
+		/// Switches between the prefab asset and its live instance when entering or leaving Play Mode.
+		/// </summary>
 		private void OnPlayModeStateChanged(PlayModeStateChange stateChange)
 		{
-			RefreshIfTargetChanged();
+			bool hasEnteredMode = stateChange == PlayModeStateChange.EnteredPlayMode || stateChange == PlayModeStateChange.EnteredEditMode;
+
+			if (hasEnteredMode && !_isLocked) SetTarget(TuningTargetResolver.Resolve(Selection.activeObject));
+			else RefreshIfTargetChanged();
+
+			_playModeChangesView?.Refresh();
+		}
+
+		private void OnPendingChangesCaptured()
+		{
+			_playModeChangesView?.Refresh();
+			Focus();
 		}
 
 		private VisualElement CreateToolbar()
@@ -124,6 +158,10 @@ namespace BackToBits.Tuning.Editor
 			if (target != _target) SaveTargetIfDirty();
 
 			_target = target;
+			_sourcePrefab = EditorApplication.isPlaying && target is GameObject targetObject && !EditorUtility.IsPersistent(targetObject)
+				? TuningPrefabSources.FindSourcePrefab(targetObject)
+				: null;
+
 			Rebuild();
 		}
 
@@ -149,7 +187,7 @@ namespace BackToBits.Tuning.Editor
 			if (_content == null) return;
 
 			ClearContent();
-			_targetLabel.text = TuningTargetResolver.Describe(_target);
+			_targetLabel.text = TuningTargetResolver.Describe(_target, _sourcePrefab);
 			_tunableOwners = TunableEntryCollector.GetTunableOwners(_target);
 
 			if (_target == null)
@@ -190,7 +228,7 @@ namespace BackToBits.Tuning.Editor
 				foreach (TunableEntry entry in category.OrderBy(entry => entry.Descriptor.Order))
 				{
 					TunableFieldRow row = new TunableFieldRow(entry);
-					row.ValueChanged += ScheduleSave;
+					row.ValueChanged += OnRowValueChanged;
 					categoryFoldout.Add(row);
 					categoryRows.Add(row);
 					_rows.Add(row);
@@ -208,9 +246,22 @@ namespace BackToBits.Tuning.Editor
 				ShowNotice("Editing the prefab asset: changes apply to every instance that doesn't override them.", HelpBoxMessageType.None);
 			}
 
-			if (EditorApplication.isPlaying && !EditorUtility.IsPersistent(_target))
+			if (!EditorApplication.isPlaying) return;
+
+			if (_sourcePrefab != null)
 			{
-				ShowNotice("Play Mode: changes to this scene object are lost when you stop playing.", HelpBoxMessageType.Warning);
+				ShowNotice($"Play Mode: tuning the live object. When you stop, you can apply the changes to {_sourcePrefab.name}.",
+					HelpBoxMessageType.Info);
+			}
+			else if (EditorUtility.IsPersistent(_target) && _target is GameObject)
+			{
+				ShowNotice("Play Mode: objects already spawned keep their values. Select one in the Hierarchy to tune it live.",
+					HelpBoxMessageType.Info);
+			}
+			else if (!EditorUtility.IsPersistent(_target))
+			{
+				ShowNotice("Play Mode: this object doesn't come from a known prefab, so changes are lost when you stop playing.",
+					HelpBoxMessageType.Warning);
 			}
 		}
 
@@ -235,6 +286,16 @@ namespace BackToBits.Tuning.Editor
 				}
 
 				category.Key.style.display = hasVisibleRow ? DisplayStyle.Flex : DisplayStyle.None;
+			}
+		}
+
+		private void OnRowValueChanged(TunableEntry entry)
+		{
+			ScheduleSave();
+
+			if (EditorApplication.isPlaying && _sourcePrefab != null && _target is GameObject liveRoot)
+			{
+				PlayModeChangeRecorder.Record(entry, liveRoot, _sourcePrefab);
 			}
 		}
 
@@ -266,7 +327,7 @@ namespace BackToBits.Tuning.Editor
 		{
 			foreach (TunableFieldRow row in _rows)
 			{
-				row.ValueChanged -= ScheduleSave;
+				row.ValueChanged -= OnRowValueChanged;
 			}
 
 			foreach (SerializedObject serializedObject in _serializedObjects)

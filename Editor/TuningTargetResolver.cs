@@ -15,7 +15,8 @@ namespace BackToBits.Tuning.Editor
 		/// <param name="selected">Selected object (GameObject, Component or asset). May be null.</param>
 		/// <returns>
 		/// The prefab contents when the selection is inside Prefab Mode; the prefab asset root for prefab assets and instances;
-		/// the GameObject itself for plain scene objects; the asset for ScriptableObject assets; otherwise null.
+		/// during Play Mode, the live instance root for scene objects that come from a prefab; the GameObject itself for other
+		/// scene objects; the asset for ScriptableObject assets; otherwise null.
 		/// </returns>
 		public static Object Resolve(Object selected)
 		{
@@ -32,6 +33,12 @@ namespace BackToBits.Tuning.Editor
 
 			if (PrefabUtility.IsPartOfPrefabAsset(selectedObject)) return selectedObject.transform.root.gameObject;
 
+			// While playing, live objects are tuned so changes show immediately; they are offered for the prefab on exit
+			if (EditorApplication.isPlaying)
+			{
+				return TuningPrefabSources.TryFindLiveRoot(selectedObject, out GameObject liveRoot, out _) ? liveRoot : selectedObject;
+			}
+
 			if (PrefabUtility.IsPartOfPrefabInstance(selectedObject))
 			{
 				string prefabPath = PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(selectedObject);
@@ -45,10 +52,13 @@ namespace BackToBits.Tuning.Editor
 		/// Describes the target for the window header.
 		/// </summary>
 		/// <param name="target">A resolved tuning target.</param>
+		/// <param name="sourcePrefab">Prefab a live Play Mode target came from, or null.</param>
 		/// <returns>A short description, e.g. "Player_Prefab (prefab asset)".</returns>
-		public static string Describe(Object target)
+		public static string Describe(Object target, GameObject sourcePrefab = null)
 		{
 			if (target == null) return "Nothing selected";
+
+			if (sourcePrefab != null) return $"{target.name} (live, from {sourcePrefab.name})";
 
 			if (target is GameObject targetObject && PrefabStageUtility.GetPrefabStage(targetObject) != null) return $"{target.name} (Prefab Mode)";
 

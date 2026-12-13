@@ -1,0 +1,21 @@
+{
+    "name": "BackToBits.Tuning.Editor.Mirror",
+    "rootNamespace": "BackToBits.Tuning.Editor.Integrations.Mirror",
+    "references": [
+        "BackToBits.Tuning.Editor",
+        "Mirror"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "MIRROR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

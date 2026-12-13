@@ -18,9 +18,9 @@ namespace BackToBits.Tuning.Editor
 		private readonly string _searchableText;
 
 		/// <summary>
-		/// Raised after the user changes the value through this row.
+		/// Raised after the value changes through this row, with the row's entry.
 		/// </summary>
-		public event Action ValueChanged;
+		public event Action<TunableEntry> ValueChanged;
 
 		/// <summary>
 		/// Creates the row and binds it to the entry's property.
@@ -36,7 +36,7 @@ namespace BackToBits.Tuning.Editor
 			PropertyField valueField = new PropertyField(entry.Property, entry.Descriptor.Label);
 			valueField.AddToClassList(FIELD_CLASS);
 			valueField.BindProperty(entry.Property);
-			valueField.RegisterValueChangeCallback(_ => ValueChanged?.Invoke());
+			valueField.RegisterValueChangeCallback(_ => ValueChanged?.Invoke(_entry));
 			Add(valueField);
 
 			Label sourceLabel = new Label(entry.SourceLabel) { tooltip = $"Stored on {entry.SourceLabel}" };
@@ -63,7 +63,7 @@ namespace BackToBits.Tuning.Editor
 
 		private void OnResetClicked()
 		{
-			if (TunableDefaultValues.TryReset(_entry.Property)) ValueChanged?.Invoke();
+			if (TunableDefaultValues.TryReset(_entry.Property)) ValueChanged?.Invoke(_entry);
 		}
 	}
 }

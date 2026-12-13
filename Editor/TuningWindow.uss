@@ -55,3 +55,27 @@
     flex-shrink: 0;
     padding: 0;
 }
+
+.tuning-playmode {
+    margin: 6px 6px 0 6px;
+    padding: 6px;
+    border-width: 1px;
+    border-radius: 3px;
+    border-color: rgb(210, 160, 40);
+    background-color: rgba(210, 160, 40, 0.12);
+}
+
+.tuning-playmode__header {
+    -unity-font-style: bold;
+    margin-bottom: 4px;
+}
+
+.tuning-playmode__change {
+    margin: 1px 0;
+}
+
+.tuning-playmode__buttons {
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 4px;
+}
