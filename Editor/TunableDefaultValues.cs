@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
 using UnityEditor;
-using UnityEngine;
 using Object = UnityEngine.Object;
 
 namespace BackToBits.Tuning.Editor
 {
 	/// <summary>
-	/// Resets tunable values to the defaults written in code, read from hidden throwaway instances of each type.
+	/// Resets tunable values to the defaults written in code, read from hidden untouched instances of each type.
 	/// </summary>
 	internal static class TunableDefaultValues
 	{
@@ -42,36 +41,17 @@ namespace BackToBits.Tuning.Editor
 		{
 			foreach (Object defaultInstance in _DefaultInstances.Values)
 			{
-				if (defaultInstance == null) continue;
-
-				Object objectToDestroy = defaultInstance is Component component ? component.gameObject : defaultInstance;
-				Object.DestroyImmediate(objectToDestroy);
+				HiddenInstanceFactory.Destroy(defaultInstance);
 			}
 
 			_DefaultInstances.Clear();
 		}
 
-		/// <summary>
-		/// Creates an untouched instance of the type. Components go on an inactive hidden GameObject so Awake/OnEnable never run.
-		/// </summary>
 		private static Object GetDefaultInstance(Type type)
 		{
 			if (_DefaultInstances.TryGetValue(type, out Object cachedInstance) && cachedInstance != null) return cachedInstance;
 
-			Object defaultInstance = null;
-
-			if (typeof(ScriptableObject).IsAssignableFrom(type))
-			{
-				defaultInstance = ScriptableObject.CreateInstance(type);
-				defaultInstance.hideFlags = HideFlags.HideAndDontSave;
-			}
-			else if (typeof(Component).IsAssignableFrom(type))
-			{
-				GameObject holder = new GameObject($"TunableDefaults_{type.Name}") { hideFlags = HideFlags.HideAndDontSave };
-				holder.SetActive(false);
-				defaultInstance = holder.AddComponent(type);
-			}
-
+			Object defaultInstance = HiddenInstanceFactory.Create(type);
 			_DefaultInstances[type] = defaultInstance;
 
 			return defaultInstance;

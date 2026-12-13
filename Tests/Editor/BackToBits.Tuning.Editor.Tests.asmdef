@@ -1,0 +1,25 @@
+{
+    "name": "BackToBits.Tuning.Editor.Tests",
+    "rootNamespace": "BackToBits.Tuning.Editor.Tests",
+    "references": [
+        "BackToBits.Tuning",
+        "BackToBits.Tuning.Editor",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

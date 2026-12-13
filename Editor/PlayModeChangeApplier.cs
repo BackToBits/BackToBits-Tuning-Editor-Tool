@@ -48,19 +48,15 @@ namespace BackToBits.Tuning.Editor
 
 			if (prefabComponent == null)
 			{
-				Debug.LogWarning($"Tuning: '{change.Label}' was not applied, {change.ComponentType.Name} is no longer in {change.SourcePrefab}.");
+				string prefabName = change.SourcePrefab != null ? change.SourcePrefab.name : "a deleted prefab";
+				Debug.LogWarning($"Tuning: '{change.Label}' was not applied, {change.ComponentTypeDisplayName} is no longer in {prefabName}.");
 				return false;
 			}
 
 			using SerializedObject prefabObject = new SerializedObject(prefabComponent);
 			SerializedProperty property = prefabObject.FindProperty(change.PropertyPath);
 
-			if (property == null) return false;
-
-			property.boxedValue = change.Value;
-			prefabObject.ApplyModifiedProperties();
-
-			return true;
+			return property != null && change.Value.TryApplyTo(property);
 		}
 	}
 }

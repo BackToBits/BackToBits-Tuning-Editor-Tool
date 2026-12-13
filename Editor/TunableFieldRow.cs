@@ -1,21 +1,25 @@
 using System;
+using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine.UIElements;
 
 namespace BackToBits.Tuning.Editor
 {
 	/// <summary>
-	/// Draws one tunable value: its field (with the usual Range/Tooltip drawers), where it lives, and a reset-to-default button.
+	/// Draws one tunable value: its field (with the usual Range/Tooltip drawers) and a reset-to-default button.
+	/// On prefab variants, a value that overrides the base prefab gets a marker and a revert button.
 	/// </summary>
 	internal sealed class TunableFieldRow : VisualElement
 	{
 		private const string ROW_CLASS = "tuning-row";
 		private const string FIELD_CLASS = "tuning-row__field";
-		private const string SOURCE_CLASS = "tuning-row__source";
 		private const string RESET_CLASS = "tuning-row__reset";
+		private const string REVERT_CLASS = "tuning-row__revert";
+		private const string OVERRIDDEN_CLASS = "tuning-row--overridden";
 
 		private readonly TunableEntry _entry;
 		private readonly string _searchableText;
+		private readonly Button _revertButton;
 
 		/// <summary>
 		/// Raised after the value changes through this row, with the row's entry.
@@ -36,26 +40,46 @@ namespace BackToBits.Tuning.Editor
 			PropertyField valueField = new PropertyField(entry.Property, entry.Descriptor.Label);
 			valueField.AddToClassList(FIELD_CLASS);
 			valueField.BindProperty(entry.Property);
-			valueField.RegisterValueChangeCallback(_ => ValueChanged?.Invoke(_entry));
+			valueField.RegisterValueChangeCallback(_ =>
+			{
+				RefreshOverrideState();
+				ValueChanged?.Invoke(_entry);
+			});
 			Add(valueField);
 
-			Label sourceLabel = new Label(entry.SourceLabel) { tooltip = $"Stored on {entry.SourceLabel}" };
-			sourceLabel.AddToClassList(SOURCE_CLASS);
-			Add(sourceLabel);
+			_revertButton = new Button(OnRevertClicked) { text = "Revert", tooltip = "Use the base prefab's value again" };
+			_revertButton.AddToClassList(REVERT_CLASS);
+			Add(_revertButton);
 
 			Button resetButton = new Button(OnResetClicked) { text = "↺", tooltip = "Reset to the default value written in code" };
 			resetButton.AddToClassList(RESET_CLASS);
 			Add(resetButton);
+
+			RefreshOverrideState();
+		}
+
+		/// <summary>
+		/// Re-reads whether the value overrides its base prefab, e.g. after Undo, and updates the marker.
+		/// </summary>
+		public void RefreshOverrideState()
+		{
+			_entry.Property.serializedObject.UpdateIfRequiredOrScript();
+			bool isOverridden = _entry.Property.prefabOverride && !_entry.Property.isDefaultOverride;
+
+			EnableInClassList(OVERRIDDEN_CLASS, isOverridden);
+			_revertButton.style.display = isOverridden ? DisplayStyle.Flex : DisplayStyle.None;
 		}
 
 		/// <summary>
 		/// Shows the row only if it matches the search text (label, tooltip, category or source).
 		/// </summary>
 		/// <param name="lowerCaseSearch">Search text, already lower-cased. Empty shows the row.</param>
+		/// <param name="onlyOverrides">Also hide the row unless it overrides its base prefab.</param>
 		/// <returns>True when the row is visible.</returns>
-		public bool ApplySearch(string lowerCaseSearch)
+		public bool ApplySearch(string lowerCaseSearch, bool onlyOverrides)
 		{
-			bool isVisible = string.IsNullOrEmpty(lowerCaseSearch) || _searchableText.Contains(lowerCaseSearch);
+			bool matchesSearch = string.IsNullOrEmpty(lowerCaseSearch) || _searchableText.Contains(lowerCaseSearch);
+			bool isVisible = matchesSearch && (!onlyOverrides || IsOverridden);
 			style.display = isVisible ? DisplayStyle.Flex : DisplayStyle.None;
 
 			return isVisible;
@@ -63,7 +87,27 @@ namespace BackToBits.Tuning.Editor
 
 		private void OnResetClicked()
 		{
-			if (TunableDefaultValues.TryReset(_entry.Property)) ValueChanged?.Invoke(_entry);
+			if (!TunableDefaultValues.TryReset(_entry.Property)) return;
+
+			RefreshOverrideState();
+			ValueChanged?.Invoke(_entry);
 		}
+
+		private void OnRevertClicked()
+		{
+			PrefabUtility.RevertPropertyOverride(_entry.Property, InteractionMode.UserAction);
+			RefreshOverrideState();
+			ValueChanged?.Invoke(_entry);
+		}
+
+		/// <summary>
+		/// The tunable value this row draws.
+		/// </summary>
+		public TunableEntry Entry => _entry;
+
+		/// <summary>
+		/// Whether the value overrides its base prefab (only possible on prefab variants and instances).
+		/// </summary>
+		public bool IsOverridden => ClassListContains(OVERRIDDEN_CLASS);
 	}
 }

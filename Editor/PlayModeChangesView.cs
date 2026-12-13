@@ -65,15 +65,20 @@ namespace BackToBits.Tuning.Editor
 
 		private Toggle CreateChangeToggle(PlayModeChange change)
 		{
+			string prefabName = change.SourcePrefab != null ? change.SourcePrefab.name : "(deleted prefab)";
 			Toggle changeToggle = new Toggle
 			{
-				text = $"{change.SourcePrefab.name} › {change.Label}:  {change.PrefabValueText}  →  {change.ValueText}",
-				tooltip = $"{change.Category} · {change.ComponentType.Name}",
+				text = $"{prefabName} › {change.Label}:  {change.PrefabValueText}  →  {change.ValueText}",
+				tooltip = $"{change.Category} · {change.ComponentTypeDisplayName}",
 				value = change.IsSelected
 			};
 
 			changeToggle.AddToClassList(CHANGE_CLASS);
-			changeToggle.RegisterValueChangedCallback(changeEvent => change.IsSelected = changeEvent.newValue);
+			changeToggle.RegisterValueChangedCallback(changeEvent =>
+			{
+				change.IsSelected = changeEvent.newValue;
+				PlayModeChangeStore.instance.SaveChanges();
+			});
 
 			return changeToggle;
 		}

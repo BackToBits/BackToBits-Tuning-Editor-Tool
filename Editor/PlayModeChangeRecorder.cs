@@ -11,13 +11,12 @@ namespace BackToBits.Tuning.Editor
 	/// turns the ones that differ from their prefab into pending changes.
 	/// </summary>
 	/// <remarks>
-	/// Pending changes live in memory only: a script recompile before they are applied or discarded loses them.
+	/// Pending changes are kept by <see cref="PlayModeChangeStore"/>, so they survive script recompiles and Editor restarts.
 	/// </remarks>
 	[InitializeOnLoad]
 	internal static class PlayModeChangeRecorder
 	{
 		private static readonly Dictionary<(Component, string), RecordedEdit> _RecordedEdits = new Dictionary<(Component, string), RecordedEdit>();
-		private static readonly List<PlayModeChange> _PendingChanges = new List<PlayModeChange>();
 
 		/// <summary>
 		/// Raised back in Edit Mode when the Play Mode session that just ended left pending changes.
@@ -49,10 +48,7 @@ namespace BackToBits.Tuning.Editor
 		/// <param name="changes">Changes to remove.</param>
 		public static void RemovePending(IEnumerable<PlayModeChange> changes)
 		{
-			foreach (PlayModeChange change in new List<PlayModeChange>(changes))
-			{
-				_PendingChanges.Remove(change);
-			}
+			PlayModeChangeStore.instance.Remove(new List<PlayModeChange>(changes));
 		}
 
 		private static void OnPlayModeStateChanged(PlayModeStateChange stateChange)
@@ -68,7 +64,7 @@ namespace BackToBits.Tuning.Editor
 					break;
 
 				case PlayModeStateChange.EnteredEditMode:
-					if (_PendingChanges.Count > 0) PendingChangesCaptured?.Invoke();
+					if (PendingChanges.Count > 0) PendingChangesCaptured?.Invoke();
 					break;
 			}
 		}
@@ -83,10 +79,7 @@ namespace BackToBits.Tuning.Editor
 			{
 				PlayModeChange change = CaptureEdit(edit);
 
-				if (change == null) continue;
-
-				_PendingChanges.RemoveAll(pendingChange => pendingChange.TargetsSameValueAs(change));
-				_PendingChanges.Add(change);
+				if (change != null) PlayModeChangeStore.instance.AddOrReplace(change);
 			}
 
 			_RecordedEdits.Clear();
@@ -96,23 +89,22 @@ namespace BackToBits.Tuning.Editor
 		{
 			if (edit.LiveComponent == null || edit.LiveRoot == null || edit.SourcePrefab == null) return null;
 
-			PlayModeChange change = PlayModeChange.Create(edit.LiveComponent, edit.LiveRoot, edit.SourcePrefab, edit.PropertyPath);
+			using SerializedObject liveObject = new SerializedObject(edit.LiveComponent);
+			SerializedProperty liveProperty = liveObject.FindProperty(edit.PropertyPath);
+
+			if (liveProperty == null) return null;
+
+			PlayModeChange change = PlayModeChange.Create(edit.LiveComponent, edit.LiveRoot, edit.SourcePrefab, liveProperty, edit.Descriptor);
 			Component prefabComponent = change.FindPrefabComponent();
 
 			if (prefabComponent == null) return null;
 
-			using SerializedObject liveObject = new SerializedObject(edit.LiveComponent);
 			using SerializedObject prefabObject = new SerializedObject(prefabComponent);
-			SerializedProperty liveProperty = liveObject.FindProperty(edit.PropertyPath);
 			SerializedProperty prefabProperty = prefabObject.FindProperty(edit.PropertyPath);
 
-			if (liveProperty == null || prefabProperty == null || SerializedProperty.DataEquals(liveProperty, prefabProperty)) return null;
+			if (prefabProperty == null || SerializedProperty.DataEquals(liveProperty, prefabProperty)) return null;
 
-			change.Label = edit.Descriptor.Label;
-			change.Category = edit.Descriptor.Category;
-			change.Value = liveProperty.boxedValue;
-			change.ValueText = FormatValue(liveProperty);
-			change.PrefabValueText = FormatValue(prefabProperty);
+			change.SetDisplayTexts(FormatValue(liveProperty), FormatValue(prefabProperty));
 
 			return change;
 		}
@@ -143,7 +135,7 @@ namespace BackToBits.Tuning.Editor
 		/// <summary>
 		/// Pending changes from ended Play Mode sessions, waiting to be applied or discarded.
 		/// </summary>
-		public static IReadOnlyList<PlayModeChange> PendingChanges => _PendingChanges;
+		public static IReadOnlyList<PlayModeChange> PendingChanges => PlayModeChangeStore.instance.PendingChanges;
 
 		/// <summary>
 		/// A value edited on a live object during the current Play Mode session.
@@ -160,14 +152,29 @@ namespace BackToBits.Tuning.Editor
 				Descriptor = descriptor;
 			}
 
+			/// <summary>
+			/// Component the value was edited on.
+			/// </summary>
 			public Component LiveComponent { get; }
 
+			/// <summary>
+			/// Serialized property path of the edited value.
+			/// </summary>
 			public string PropertyPath { get; }
 
+			/// <summary>
+			/// Root of the live prefab instance.
+			/// </summary>
 			public GameObject LiveRoot { get; }
 
+			/// <summary>
+			/// Prefab asset the live root came from.
+			/// </summary>
 			public GameObject SourcePrefab { get; }
 
+			/// <summary>
+			/// Description of the edited field.
+			/// </summary>
 			public TunableFieldDescriptor Descriptor { get; }
 		}
 	}

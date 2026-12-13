@@ -31,7 +31,10 @@ namespace BackToBits.Tuning.Editor
 
 			for (Type type = objectType; type != null && type != typeof(UnityEngine.Object); type = type.BaseType)
 			{
-				if (_DeclaredFieldsByType.TryGetValue(type, out TunableFieldDescriptor[] declaredFields)) fields.InsertRange(0, declaredFields);
+				// Fields of a generic base are reported on its open definition (Base<>), while BaseType gives the closed type (Base<int>)
+				Type declaringType = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+
+				if (_DeclaredFieldsByType.TryGetValue(declaringType, out TunableFieldDescriptor[] declaredFields)) fields.InsertRange(0, declaredFields);
 			}
 
 			TunableFieldDescriptor[] result = fields.ToArray();

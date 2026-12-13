@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -8,7 +9,8 @@ using UnityEngine.UIElements;
 namespace BackToBits.Tuning.Editor
 {
 	/// <summary>
-	/// Editor window that lists the selected prefab's [Tunable] values grouped by category, with search and reset.
+	/// Editor window that lists the selected prefab's [Tunable] values grouped by category, with search, reset, copy/paste,
+	/// variant overrides and a sidebar of every tunable asset.
 	/// </summary>
 	/// <remarks>
 	/// Only wires the parts together: target resolution, entry collection and row drawing live in their own classes.
@@ -16,18 +18,32 @@ namespace BackToBits.Tuning.Editor
 	public sealed class TuningWindow : EditorWindow
 	{
 		private const string STYLE_SHEET_PATH = "Packages/com.backtobits.tuning/Editor/TuningWindow.uss";
+		private const string ICON_FOLDER = "Packages/com.backtobits.tuning/Editor/Icons/";
+		private const string ICON_FILE_NAME = "TuningWindow.png";
+		private const string DARK_SKIN_PREFIX = "d_";
+		private const string FALLBACK_ICON_NAME = "Settings";
+		private const string WINDOW_TITLE = "Tuning";
 		private const long SAVE_DELAY_MS = 400;
+		private const float BROWSER_WIDTH = 200f;
+		private const string ACTION_CLASS = "tuning-toolbar__action";
 
 		[SerializeField] private Object _target;
 		[SerializeField] private bool _isLocked;
+		[SerializeField] private bool _isBrowserVisible = true;
+		[SerializeField] private bool _showOnlyOverrides;
 
 		private readonly List<SerializedObject> _serializedObjects = new List<SerializedObject>();
 		private readonly List<TunableFieldRow> _rows = new List<TunableFieldRow>();
 		private readonly Dictionary<Foldout, List<TunableFieldRow>> _rowsByCategory = new Dictionary<Foldout, List<TunableFieldRow>>();
+		private readonly Dictionary<Label, List<TunableFieldRow>> _rowsByHeading = new Dictionary<Label, List<TunableFieldRow>>();
 		private List<Object> _tunableOwners = new List<Object>();
 		private string _lowerCaseSearch = string.Empty;
 		private GameObject _sourcePrefab;
 		private Label _targetLabel;
+		private ToolbarButton _pasteButton;
+		private ToolbarToggle _overridesToggle;
+		private TwoPaneSplitView _splitView;
+		private TuningAssetBrowser _assetBrowser;
 		private PlayModeChangesView _playModeChangesView;
 		private VisualElement _noticeContainer;
 		private ScrollView _content;
@@ -39,34 +55,48 @@ namespace BackToBits.Tuning.Editor
 
 			if (styleSheet != null) rootVisualElement.styleSheets.Add(styleSheet);
 
-			rootVisualElement.Add(CreateToolbar());
+			_assetBrowser = new TuningAssetBrowser();
+			_assetBrowser.AssetChosen += OnAssetChosen;
+
+			// The split view fills the whole window, so each pane carries its own toolbar
+			VisualElement mainPane = new VisualElement();
+			mainPane.AddToClassList("tuning-main");
+			mainPane.Add(CreateToolbar());
 
 			_playModeChangesView = new PlayModeChangesView();
-			rootVisualElement.Add(_playModeChangesView);
+			mainPane.Add(_playModeChangesView);
 			_playModeChangesView.Refresh();
 
 			_noticeContainer = new VisualElement();
-			rootVisualElement.Add(_noticeContainer);
+			mainPane.Add(_noticeContainer);
 
 			_content = new ScrollView(ScrollViewMode.Vertical);
 			_content.AddToClassList("tuning-content");
-			rootVisualElement.Add(_content);
+			mainPane.Add(_content);
+
+			_splitView = new TwoPaneSplitView(0, BROWSER_WIDTH, TwoPaneSplitViewOrientation.Horizontal) { viewDataKey = "tuning-split" };
+			_splitView.AddToClassList("tuning-split");
+			_splitView.Add(_assetBrowser);
+			_splitView.Add(mainPane);
+			rootVisualElement.Add(_splitView);
+			SetBrowserVisible(_isBrowserVisible);
 
 			SetTarget(_isLocked && _target != null ? _target : TuningTargetResolver.Resolve(Selection.activeObject));
 		}
 
 		private void OnEnable()
 		{
+			titleContent = new GUIContent(WINDOW_TITLE, LoadWindowIcon()); // Also restores the icon after reloads
 			EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
 			PlayModeChangeRecorder.PendingChangesCaptured += OnPendingChangesCaptured;
-			Undo.undoRedoPerformed += ScheduleSave;
+			Undo.undoRedoPerformed += OnUndoRedo;
 		}
 
 		private void OnDisable()
 		{
 			EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
 			PlayModeChangeRecorder.PendingChangesCaptured -= OnPendingChangesCaptured;
-			Undo.undoRedoPerformed -= ScheduleSave;
+			Undo.undoRedoPerformed -= OnUndoRedo;
 			SaveTargetIfDirty();
 			ClearContent();
 			TunableDefaultValues.Clear();
@@ -76,7 +106,9 @@ namespace BackToBits.Tuning.Editor
 		{
 			if (_isLocked) return;
 
-			SetTarget(TuningTargetResolver.Resolve(Selection.activeObject));
+			Object resolvedTarget = TuningTargetResolver.Resolve(Selection.activeObject);
+
+			if (resolvedTarget != _target) SetTarget(resolvedTarget);
 		}
 
 		private void OnHierarchyChange()
@@ -95,8 +127,7 @@ namespace BackToBits.Tuning.Editor
 		[MenuItem("Tools/BackToBits/Tuning")]
 		public static void Open()
 		{
-			TuningWindow window = GetWindow<TuningWindow>();
-			window.titleContent = new GUIContent("Tuning");
+			GetWindow<TuningWindow>();
 		}
 
 		/// <summary>
@@ -130,27 +161,89 @@ namespace BackToBits.Tuning.Editor
 			Focus();
 		}
 
+		/// <summary>
+		/// Loads the window icon for the current Editor skin, falling back to Unity's gear icon.
+		/// </summary>
+		private static Texture2D LoadWindowIcon()
+		{
+			string skinPrefix = EditorGUIUtility.isProSkin ? DARK_SKIN_PREFIX : string.Empty;
+			Texture2D icon = AssetDatabase.LoadAssetAtPath<Texture2D>(ICON_FOLDER + skinPrefix + ICON_FILE_NAME);
+
+			return icon != null ? icon : EditorGUIUtility.IconContent(skinPrefix + FALLBACK_ICON_NAME).image as Texture2D;
+		}
+
+		private void OnAssetChosen(Object asset)
+		{
+			SetTarget(asset); // Also when locked: picking in the sidebar is an explicit choice
+			Selection.activeObject = asset;
+		}
+
+		private void OnUndoRedo()
+		{
+			foreach (TunableFieldRow row in _rows)
+			{
+				row.RefreshOverrideState();
+			}
+
+			ApplySearch(_lowerCaseSearch);
+			ScheduleSave();
+		}
+
+		/// <summary>
+		/// Two rows: what is being tuned (with sidebar, ping and lock), then how to work on it (search, filters, copy/paste).
+		/// </summary>
 		private VisualElement CreateToolbar()
 		{
-			Toolbar toolbar = new Toolbar();
+			VisualElement toolbarContainer = new VisualElement();
 
-			ToolbarSearchField searchField = new ToolbarSearchField();
-			searchField.AddToClassList("tuning-toolbar__search");
-			searchField.RegisterValueChangedCallback(changeEvent => ApplySearch(changeEvent.newValue));
-			toolbar.Add(searchField);
+			Toolbar targetRow = new Toolbar();
+			targetRow.AddToClassList("tuning-toolbar");
+
+			ToolbarToggle browserToggle = new ToolbarToggle { text = "Assets", value = _isBrowserVisible, tooltip = "Show every tunable asset in a sidebar" };
+			browserToggle.RegisterValueChangedCallback(changeEvent => SetBrowserVisible(changeEvent.newValue));
+			targetRow.Add(browserToggle);
 
 			_targetLabel = new Label();
 			_targetLabel.AddToClassList("tuning-toolbar__target");
-			toolbar.Add(_targetLabel);
+			targetRow.Add(_targetLabel);
 
 			ToolbarButton pingButton = new ToolbarButton(PingTarget) { text = "Ping", tooltip = "Show the tuned object in the Project or Hierarchy" };
-			toolbar.Add(pingButton);
+			pingButton.AddToClassList(ACTION_CLASS);
+			targetRow.Add(pingButton);
 
 			ToolbarToggle lockToggle = new ToolbarToggle { text = "Lock", value = _isLocked, tooltip = "Keep tuning this object when the selection changes" };
+			lockToggle.AddToClassList(ACTION_CLASS);
 			lockToggle.RegisterValueChangedCallback(changeEvent => _isLocked = changeEvent.newValue);
-			toolbar.Add(lockToggle);
+			targetRow.Add(lockToggle);
 
-			return toolbar;
+			toolbarContainer.Add(targetRow);
+
+			Toolbar actionsRow = new Toolbar();
+			actionsRow.AddToClassList("tuning-toolbar");
+
+			ToolbarSearchField searchField = TuningSearchField.Create("Search values", "Filter values by name, tooltip, category or component");
+			searchField.RegisterValueChangedCallback(changeEvent => ApplySearch(changeEvent.newValue));
+			actionsRow.Add(searchField);
+
+			_overridesToggle = new ToolbarToggle { text = "Overrides only", value = _showOnlyOverrides, tooltip = "Only list values this variant overrides" };
+			_overridesToggle.RegisterValueChangedCallback(changeEvent =>
+			{
+				_showOnlyOverrides = changeEvent.newValue;
+				ApplySearch(_lowerCaseSearch);
+			});
+			actionsRow.Add(_overridesToggle);
+
+			ToolbarButton copyButton = new ToolbarButton(CopyValues) { text = "Copy", tooltip = "Copy every tunable value of this object" };
+			copyButton.AddToClassList(ACTION_CLASS);
+			actionsRow.Add(copyButton);
+
+			_pasteButton = new ToolbarButton(PasteValues) { text = "Paste" };
+			_pasteButton.AddToClassList(ACTION_CLASS);
+			actionsRow.Add(_pasteButton);
+
+			toolbarContainer.Add(actionsRow);
+
+			return toolbarContainer;
 		}
 
 		private void SetTarget(Object target)
@@ -189,6 +282,9 @@ namespace BackToBits.Tuning.Editor
 			ClearContent();
 			_targetLabel.text = TuningTargetResolver.Describe(_target, _sourcePrefab);
 			_tunableOwners = TunableEntryCollector.GetTunableOwners(_target);
+			_assetBrowser.Highlight(_target);
+			_overridesToggle.style.display = IsVariantTarget ? DisplayStyle.Flex : DisplayStyle.None;
+			RefreshPasteButton();
 
 			if (_target == null)
 			{
@@ -212,6 +308,10 @@ namespace BackToBits.Tuning.Editor
 		/// <summary>
 		/// Groups entries into one foldout per category. Categories sort by their lowest Order, then by name.
 		/// </summary>
+		/// <remarks>
+		/// The component that stores the values is named once: in the category header when the whole category comes from
+		/// one component, otherwise as a small heading above each component's values.
+		/// </remarks>
 		private void BuildCategories(List<TunableEntry> entries)
 		{
 			IEnumerable<IGrouping<string, TunableEntry>> categories = entries
@@ -225,13 +325,31 @@ namespace BackToBits.Tuning.Editor
 				categoryFoldout.AddToClassList("tuning-category");
 				List<TunableFieldRow> categoryRows = new List<TunableFieldRow>();
 
-				foreach (TunableEntry entry in category.OrderBy(entry => entry.Descriptor.Order))
+				// Keeps each component's values together, in the order the components first appear
+				IGrouping<string, TunableEntry>[] sources = category.GroupBy(entry => entry.SourceLabel).ToArray();
+
+				if (sources.Length == 1) AddHeaderSource(categoryFoldout, sources[0].Key);
+
+				foreach (IGrouping<string, TunableEntry> source in sources)
 				{
-					TunableFieldRow row = new TunableFieldRow(entry);
-					row.ValueChanged += OnRowValueChanged;
-					categoryFoldout.Add(row);
-					categoryRows.Add(row);
-					_rows.Add(row);
+					List<TunableFieldRow> sourceRows = new List<TunableFieldRow>();
+
+					if (sources.Length > 1)
+					{
+						Label heading = CreateSourceHeading(source.Key);
+						categoryFoldout.Add(heading);
+						_rowsByHeading.Add(heading, sourceRows);
+					}
+
+					foreach (TunableEntry entry in source.OrderBy(entry => entry.Descriptor.Order))
+					{
+						TunableFieldRow row = new TunableFieldRow(entry);
+						row.ValueChanged += OnRowValueChanged;
+						categoryFoldout.Add(row);
+						sourceRows.Add(row);
+						categoryRows.Add(row);
+						_rows.Add(row);
+					}
 				}
 
 				_rowsByCategory.Add(categoryFoldout, categoryRows);
@@ -239,9 +357,32 @@ namespace BackToBits.Tuning.Editor
 			}
 		}
 
+		private static void AddHeaderSource(Foldout categoryFoldout, string sourceLabel)
+		{
+			VisualElement headerInput = categoryFoldout.Q<Toggle>().Q(className: Toggle.inputUssClassName);
+			Label headerSource = new Label(sourceLabel) { tooltip = $"Stored on {sourceLabel}" };
+			headerSource.AddToClassList("tuning-category__source");
+			headerInput?.Add(headerSource);
+		}
+
+		private static Label CreateSourceHeading(string sourceLabel)
+		{
+			Label heading = new Label(sourceLabel) { tooltip = $"Stored on {sourceLabel}" };
+			heading.AddToClassList("tuning-category__heading");
+
+			return heading;
+		}
+
 		private void ShowTargetNotices()
 		{
-			if (EditorUtility.IsPersistent(_target) && _target is GameObject)
+			if (IsVariantTarget)
+			{
+				GameObject basePrefab = PrefabUtility.GetCorrespondingObjectFromSource((GameObject)_target);
+				string baseName = basePrefab != null ? basePrefab.name : "its base prefab";
+				ShowNotice($"Variant of {baseName}: values with a blue bar override the base. Revert uses the base value again.",
+					HelpBoxMessageType.None);
+			}
+			else if (EditorUtility.IsPersistent(_target) && _target is GameObject)
 			{
 				ShowNotice("Editing the prefab asset: changes apply to every instance that doesn't override them.", HelpBoxMessageType.None);
 			}
@@ -282,10 +423,16 @@ namespace BackToBits.Tuning.Editor
 
 				foreach (TunableFieldRow row in category.Value)
 				{
-					hasVisibleRow |= row.ApplySearch(_lowerCaseSearch);
+					hasVisibleRow |= row.ApplySearch(_lowerCaseSearch, _showOnlyOverrides && IsVariantTarget);
 				}
 
 				category.Key.style.display = hasVisibleRow ? DisplayStyle.Flex : DisplayStyle.None;
+			}
+
+			foreach (KeyValuePair<Label, List<TunableFieldRow>> heading in _rowsByHeading)
+			{
+				bool hasVisibleRow = heading.Value.Any(row => row.style.display != DisplayStyle.None);
+				heading.Key.style.display = hasVisibleRow ? DisplayStyle.Flex : DisplayStyle.None;
 			}
 		}
 
@@ -318,6 +465,58 @@ namespace BackToBits.Tuning.Editor
 			if (_target != null && EditorUtility.IsPersistent(_target)) AssetDatabase.SaveAssetIfDirty(_target);
 		}
 
+		private void CopyValues()
+		{
+			if (_rows.Count == 0) return;
+
+			int copiedCount = TunableValueClipboard.Copy(_target, _rows.Select(row => row.Entry));
+			ShowNotification(new GUIContent($"Copied {copiedCount} values from {_target.name}"));
+			RefreshPasteButton();
+		}
+
+		private void PasteValues()
+		{
+			if (_rows.Count == 0 || !TunableValueClipboard.HasValues) return;
+
+			List<TunableEntry> changedEntries = new List<TunableEntry>();
+			TunableValueClipboard.Paste(_target, _rows.Select(row => row.Entry), changedEntries);
+
+			foreach (TunableEntry entry in changedEntries)
+			{
+				OnRowValueChanged(entry);
+			}
+
+			foreach (TunableFieldRow row in _rows)
+			{
+				row.RefreshOverrideState();
+			}
+
+			ApplySearch(_lowerCaseSearch);
+			ShowNotification(new GUIContent($"Pasted {changedEntries.Count} changed values from {TunableValueClipboard.SourceName}"));
+		}
+
+		private void RefreshPasteButton()
+		{
+			_pasteButton.SetEnabled(TunableValueClipboard.HasValues && _rows.Count > 0);
+			_pasteButton.tooltip = TunableValueClipboard.HasValues
+				? $"Paste the values copied from {TunableValueClipboard.SourceName} into matching fields"
+				: "Copy values from another object first";
+		}
+
+		private void SetBrowserVisible(bool isVisible)
+		{
+			_isBrowserVisible = isVisible;
+
+			if (!isVisible)
+			{
+				_splitView.CollapseChild(0);
+				return;
+			}
+
+			_splitView.UnCollapse();
+			_assetBrowser.Refresh();
+		}
+
 		private void PingTarget()
 		{
 			if (_target != null) EditorGUIUtility.PingObject(_target);
@@ -337,9 +536,26 @@ namespace BackToBits.Tuning.Editor
 
 			_rows.Clear();
 			_rowsByCategory.Clear();
+			_rowsByHeading.Clear();
 			_serializedObjects.Clear();
 			_content?.Clear();
 			_noticeContainer?.Clear();
+		}
+
+		/// <summary>
+		/// Whether the target is a prefab variant: the asset itself, or its contents open in Prefab Mode.
+		/// </summary>
+		private bool IsVariantTarget
+		{
+			get
+			{
+				if (_target is not GameObject targetObject) return false;
+
+				if (EditorUtility.IsPersistent(targetObject)) return PrefabUtility.GetPrefabAssetType(targetObject) == PrefabAssetType.Variant;
+
+				// A variant's contents in Prefab Mode are an instance of its base prefab
+				return PrefabStageUtility.GetPrefabStage(targetObject) != null && PrefabUtility.IsPartOfPrefabInstance(targetObject);
+			}
 		}
 	}
 }

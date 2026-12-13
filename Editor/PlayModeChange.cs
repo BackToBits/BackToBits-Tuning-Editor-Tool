@@ -8,52 +8,50 @@ namespace BackToBits.Tuning.Editor
 	/// One tunable value changed during Play Mode, and where it belongs in its source prefab.
 	/// </summary>
 	/// <remarks>
-	/// The component is located by its path under the prefab root, its type and its index among same-type components,
-	/// because the live object it was tuned on no longer exists once Play Mode ends.
+	/// The component is located by its address under the prefab root, because the live object it was tuned on no longer
+	/// exists once Play Mode ends. Serializable so pending changes survive script recompiles and Editor restarts.
 	/// </remarks>
+	[Serializable]
 	internal sealed class PlayModeChange
 	{
-		private PlayModeChange(GameObject sourcePrefab, string componentPath, Type componentType, int componentIndex, string propertyPath)
-		{
-			SourcePrefab = sourcePrefab;
-			ComponentPath = componentPath;
-			ComponentType = componentType;
-			ComponentIndex = componentIndex;
-			PropertyPath = propertyPath;
-		}
+		[SerializeField] private GameObject _sourcePrefab;
+		[SerializeField] private TunableComponentAddress _componentAddress;
+		[SerializeField] private TunableValueSnapshot _value;
+		[SerializeField] private string _label;
+		[SerializeField] private string _category;
+		[SerializeField] private string _valueText;
+		[SerializeField] private string _prefabValueText;
+		[SerializeField] private bool _isSelected = true;
 
 		/// <summary>
-		/// Describes a change on a live component, locating the matching component in the source prefab.
+		/// Describes a change on a live component, to be applied to the matching component of the source prefab.
 		/// </summary>
 		/// <param name="liveComponent">Component the value was tuned on.</param>
 		/// <param name="liveRoot">Root of the live prefab instance.</param>
 		/// <param name="sourcePrefab">Prefab asset the live root was spawned from.</param>
-		/// <param name="propertyPath">Serialized property path of the tuned value.</param>
-		/// <returns>The change, without its value yet.</returns>
-		public static PlayModeChange Create(Component liveComponent, GameObject liveRoot, GameObject sourcePrefab, string propertyPath)
+		/// <param name="liveProperty">The tuned property on the live component, used to snapshot its value.</param>
+		/// <param name="descriptor">Field description, for display.</param>
+		/// <returns>The change.</returns>
+		public static PlayModeChange Create(Component liveComponent, GameObject liveRoot, GameObject sourcePrefab,
+			SerializedProperty liveProperty, TunableFieldDescriptor descriptor)
 		{
-			Type componentType = liveComponent.GetType();
-			string componentPath = AnimationUtility.CalculateTransformPath(liveComponent.transform, liveRoot.transform);
-			int componentIndex = Array.IndexOf(liveComponent.GetComponents(componentType), liveComponent);
-
-			return new PlayModeChange(sourcePrefab, componentPath, componentType, componentIndex, propertyPath);
+			return new PlayModeChange
+			{
+				_sourcePrefab = sourcePrefab,
+				_componentAddress = TunableComponentAddress.Create(liveComponent, liveRoot.transform),
+				_value = TunableValueSnapshot.Capture(liveProperty),
+				_label = descriptor.Label,
+				_category = descriptor.Category
+			};
 		}
 
 		/// <summary>
 		/// Finds the component in the source prefab that this change applies to.
 		/// </summary>
-		/// <returns>The prefab's component, or null if the prefab's structure no longer matches.</returns>
+		/// <returns>The prefab's component, or null if the prefab or its structure no longer matches.</returns>
 		public Component FindPrefabComponent()
 		{
-			if (SourcePrefab == null) return null;
-
-			Transform owner = string.IsNullOrEmpty(ComponentPath) ? SourcePrefab.transform : SourcePrefab.transform.Find(ComponentPath);
-
-			if (owner == null) return null;
-
-			Component[] components = owner.GetComponents(ComponentType);
-
-			return ComponentIndex >= 0 && ComponentIndex < components.Length ? components[ComponentIndex] : null;
+			return _componentAddress.FindIn(_sourcePrefab);
 		}
 
 		/// <summary>
@@ -63,63 +61,67 @@ namespace BackToBits.Tuning.Editor
 		/// <returns>True when they would write to the same property.</returns>
 		public bool TargetsSameValueAs(PlayModeChange other)
 		{
-			return SourcePrefab == other.SourcePrefab && ComponentPath == other.ComponentPath && ComponentType == other.ComponentType
-				&& ComponentIndex == other.ComponentIndex && PropertyPath == other.PropertyPath;
+			return _sourcePrefab == other._sourcePrefab && _componentAddress.Matches(other._componentAddress) && PropertyPath == other.PropertyPath;
 		}
 
 		/// <summary>
-		/// Prefab asset the change applies to.
+		/// Stores how the value and the prefab's value read, for the review list.
 		/// </summary>
-		public GameObject SourcePrefab { get; }
+		/// <param name="valueText">The tuned value, formatted.</param>
+		/// <param name="prefabValueText">The prefab's value when Play Mode ended, formatted.</param>
+		public void SetDisplayTexts(string valueText, string prefabValueText)
+		{
+			_valueText = valueText;
+			_prefabValueText = prefabValueText;
+		}
 
 		/// <summary>
-		/// Path of the component's GameObject under the prefab root. Empty for the root itself.
+		/// Prefab asset the change applies to. Null if it was deleted.
 		/// </summary>
-		public string ComponentPath { get; }
+		public GameObject SourcePrefab => _sourcePrefab;
 
 		/// <summary>
-		/// Type of the component holding the value.
+		/// Short name of the component type, for display even when the type no longer exists.
 		/// </summary>
-		public Type ComponentType { get; }
+		public string ComponentTypeDisplayName => _componentAddress.TypeDisplayName;
 
 		/// <summary>
-		/// Index among components of the same type on that GameObject.
+		/// The tuned value.
 		/// </summary>
-		public int ComponentIndex { get; }
+		public TunableValueSnapshot Value => _value;
 
 		/// <summary>
 		/// Serialized property path of the value.
 		/// </summary>
-		public string PropertyPath { get; }
+		public string PropertyPath => _value.PropertyPath;
 
 		/// <summary>
 		/// Display name of the value, e.g. "Max Speed".
 		/// </summary>
-		public string Label { get; set; }
+		public string Label => _label;
 
 		/// <summary>
 		/// Category of the value, e.g. "Movement".
 		/// </summary>
-		public string Category { get; set; }
-
-		/// <summary>
-		/// The tuned value, as SerializedProperty.boxedValue.
-		/// </summary>
-		public object Value { get; set; }
+		public string Category => _category;
 
 		/// <summary>
 		/// The tuned value, formatted for display.
 		/// </summary>
-		public string ValueText { get; set; }
+		public string ValueText => _valueText;
 
 		/// <summary>
 		/// The prefab's value when Play Mode ended, formatted for display.
 		/// </summary>
-		public string PrefabValueText { get; set; }
+		public string PrefabValueText => _prefabValueText;
 
 		/// <summary>
 		/// Whether the change is ticked for applying.
 		/// </summary>
-		public bool IsSelected { get; set; } = true;
+		public bool IsSelected
+		{
+			get => _isSelected;
+			set => _isSelected = value;
+		}
 	}
 }

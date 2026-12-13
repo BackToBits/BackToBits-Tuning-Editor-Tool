@@ -1,11 +1,16 @@
 {
     "name": "com.backtobits.tuning",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "displayName": "BackToBits Tuning",
-    "description": "Designer-facing tuning window. Mark serialized fields with [Tunable(\"Category\")] and edit them per prefab in one clean, searchable list, grouped by category instead of by component. Values tuned during Play Mode can be applied to the prefab when you stop.",
+    "description": "Designer-facing tuning window. Mark serialized fields with [Tunable(\"Category\")] and edit them per prefab in one clean, searchable list, grouped by category instead of by component. Tune live objects in Play Mode and apply the changes to their prefab, copy values between prefabs and review prefab variant overrides.",
     "unity": "6000.7",
+    "documentationUrl": "https://github.com/BackToBits/BackToBits-Tuning-Editor-Tool/blob/main/Documentation~/index.md",
+    "changelogUrl": "https://github.com/BackToBits/BackToBits-Tuning-Editor-Tool/blob/main/CHANGELOG.md",
+    "licensesUrl": "https://github.com/BackToBits/BackToBits-Tuning-Editor-Tool/blob/main/LICENSE.md",
+    "license": "SEE LICENSE IN LICENSE.md",
     "author": {
-        "name": "BackToBits Studio"
+        "name": "BackToBits Studio",
+        "url": "https://github.com/BackToBits"
     },
     "keywords": [
         "tuning",
@@ -13,5 +18,13 @@
         "designer",
         "editor",
         "tools"
+    ],
+    "dependencies": {},
+    "samples": [
+        {
+            "displayName": "Basic Usage",
+            "description": "A component and a ScriptableObject settings asset with [Tunable] fields, ready to open in the Tuning window.",
+            "path": "Samples~/BasicUsage"
+        }
     ]
 }

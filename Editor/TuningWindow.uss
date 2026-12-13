@@ -1,10 +1,32 @@
-.tuning-toolbar__search {
-    width: 180px;
+.tuning-toolbar > * {
+    flex-shrink: 0;
+}
+
+.tuning-toolbar > .unity-toolbar-search-field {
     flex-shrink: 1;
 }
 
-.tuning-toolbar__target {
+/* Ping, Lock, Copy and Paste share one size, whether they are buttons or toggles */
+.tuning-toolbar > .tuning-toolbar__action {
+    width: 52px;
+    min-width: 52px;
+    padding-left: 0;
+    padding-right: 0;
+    -unity-text-align: middle-center;
+    justify-content: center;
+}
+
+.tuning-toolbar > .tuning-toolbar__action .unity-toggle__input,
+.tuning-toolbar > .tuning-toolbar__action .unity-text-element {
     flex-grow: 1;
+    justify-content: center;
+    -unity-text-align: middle-center;
+}
+
+.tuning-toolbar > .tuning-toolbar__target {
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 40px;
     margin-left: 6px;
     -unity-font-style: bold;
     -unity-text-align: middle-left;
@@ -28,26 +50,31 @@
     -unity-font-style: bold;
 }
 
+.tuning-category__source {
+    margin-left: 8px;
+    font-size: 10px;
+    -unity-font-style: normal;
+    color: rgb(128, 128, 128);
+    -unity-text-align: middle-left;
+}
+
+.tuning-category__heading {
+    margin: 4px 0 2px 0;
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: rgb(128, 128, 128);
+}
+
+/* Buttons sit on the field's own line: decorators such as [Header] or [Space] only add height above it */
 .tuning-row {
     flex-direction: row;
-    align-items: center;
+    align-items: flex-end;
     min-height: 20px;
 }
 
 .tuning-row__field {
     flex-grow: 1;
     flex-shrink: 1;
-}
-
-.tuning-row__source {
-    width: 130px;
-    flex-shrink: 0;
-    margin-left: 6px;
-    font-size: 10px;
-    color: rgb(128, 128, 128);
-    -unity-text-align: middle-right;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 .tuning-row__reset {
@@ -78,4 +105,58 @@
     flex-direction: row;
     justify-content: flex-end;
     margin-top: 4px;
+}
+
+.tuning-split {
+    flex-grow: 1;
+}
+
+.tuning-main {
+    flex-grow: 1;
+    min-width: 260px;
+    overflow: hidden;
+}
+
+.tuning-browser {
+    min-width: 120px;
+    overflow: hidden;
+    border-right-width: 1px;
+    border-right-color: rgba(0, 0, 0, 0.3);
+}
+
+.tuning-browser__item {
+    flex-direction: row;
+    align-items: center;
+    padding-left: 4px;
+}
+
+.tuning-browser__icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin-right: 4px;
+}
+
+.tuning-browser__name {
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tuning-browser__empty {
+    margin: 6px;
+    white-space: normal;
+    color: rgb(128, 128, 128);
+}
+
+.tuning-row--overridden {
+    border-left-width: 2px;
+    border-left-color: rgb(1, 153, 235);
+    padding-left: 2px;
+}
+
+.tuning-row__revert {
+    flex-shrink: 0;
+    margin-left: 4px;
+    padding: 0 4px;
 }

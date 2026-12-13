@@ -1,0 +1,16 @@
+{
+    "name": "BackToBits.Tuning.Samples.BasicUsage",
+    "rootNamespace": "BackToBits.Tuning.Samples.BasicUsage",
+    "references": [
+        "BackToBits.Tuning"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
